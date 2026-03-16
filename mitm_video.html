@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MITM Attack — Animated Documentary</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;400;600;700&display=swap');
+
+:root {
+  --bg: #050a0e;
+  --bg2: #080f15;
+  --panel: #0a1520;
+  --border: #0d3348;
+  --cyan: #00d4ff;
+  --green: #00ff88;
+  --red: #ff2244;
+  --amber: #ffaa00;
+  --white: #e8f4f8;
+  --muted: #4a7a8a;
+  --glow-cyan: 0 0 20px #00d4ff55, 0 0 40px #00d4ff22;
+  --glow-green: 0 0 20px #00ff8855, 0 0 40px #00ff8822;
+  --glow-red: 0 0 20px #ff224455, 0 0 40px #ff224422;
+}
+
+* { margin:0; padding:0; box-sizing:border-box; }
+
+body {
+  background: var(--bg);
+  color: var(--white);
+  font-family: 'Rajdhani', sans-serif;
+  overflow: hidden;
+  width: 100vw;
+  height: 100vh;
+  user-select: none;
+}
+
+/* ===== SCANLINE OVERLAY ===== */
+body::after {
+  content:'';
+  position:fixed;
+  inset:0;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.08) 2px, rgba(0,0,0,0.08) 4px);
+  pointer-events:none;
+  z-index:9999;
+}
+
+/* ===== MAIN CONTAINER ===== */
+#app {
+  width:100%;
+  height:100%;
+  display:flex;
+  flex-direction:column;
+}
+
+/* ===== HEADER BAR ===== */
+#header {
+  height:48px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  padding:0 24px;
+  flex-shrink:0;
+}
+#header .title {
+  font-family:'Orbitron',monospace;
+  font-size:13px;
+  font-weight:700;
+  color:var(--cyan);
+  letter-spacing:3px;
+  text-shadow: var(--glow-cyan);
+}
+#header .meta {
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px;
+  color:var(--muted);
+  letter-spacing:1px;
+}
+#header .status {
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px;
+  color:var(--green);
+  letter-spacing:2px;
+}
+.blink { animation: blink 1s step-end infinite; }
+@keyframes blink { 50%{opacity:0;} }
+
+/* ===== MAIN STAGE ===== */
+#stage {
+  flex:1;
+  position:relative;
+  overflow:hidden;
+}
+
+/* ===== GRID BG ===== */
+#stage::before {
+  content:'';
+  position:absolute;
+  inset:0;
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-size:40px 40px;
+  opacity:0.3;
+  pointer-events:none;
+}
+
+/* ===== SCENE CANVAS ===== */
+#scene {
+  position:absolute;
+  inset:0;
+}
+
+/* ===== NODE BASE ===== */
+.node {
+  position:absolute;
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  gap:8px;
+  opacity:0;
+  transition: opacity 0.6s ease;
+}
+.node.visible { opacity:1; }
+
+.node-icon {
+  width:72px;
+  height:72px;
+  border-radius:12px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:28px;
+  position:relative;
+  transition: all 0.4s ease;
+  border: 1.5px solid;
+}
+.node-label {
+  font-family:'Orbitron',monospace;
+  font-size:10px;
+  font-weight:700;
+  letter-spacing:2px;
+  text-align:center;
+}
+.node-sub {
+  font-family:'Share Tech Mono',monospace;
+  font-size:9px;
+  letter-spacing:1px;
+  text-align:center;
+}
+
+/* node color themes */
+.node-alice .node-icon { background:rgba(0,212,255,0.08); border-color:var(--cyan); color:var(--cyan); }
+.node-alice .node-label { color:var(--cyan); text-shadow:var(--glow-cyan); }
+.node-bob .node-icon { background:rgba(0,255,136,0.08); border-color:var(--green); color:var(--green); }
+.node-bob .node-label { color:var(--green); text-shadow:var(--glow-green); }
+.node-mallory .node-icon { background:rgba(255,34,68,0.08); border-color:var(--red); color:var(--red); }
+.node-mallory .node-label { color:var(--red); text-shadow:var(--glow-red); }
+.node-server .node-icon { background:rgba(255,170,0,0.08); border-color:var(--amber); color:var(--amber); }
+.node-server .node-label { color:var(--amber); }
+
+/* pulse rings */
+.node-icon::before {
+  content:'';
+  position:absolute;
+  inset:-8px;
+  border-radius:18px;
+  border:1px solid currentColor;
+  opacity:0;
+  pointer-events:none;
+}
+.node.active .node-icon::before {
+  animation: pulse-ring 1.5s ease-out infinite;
+}
+@keyframes pulse-ring {
+  0%   { transform:scale(1); opacity:0.6; }
+  100% { transform:scale(1.4); opacity:0; }
+}
+
+.node-mallory.compromised .node-icon {
+  box-shadow: var(--glow-red), inset 0 0 20px rgba(255,34,68,0.2);
+  animation: threat-pulse 2s ease-in-out infinite;
+}
+@keyframes threat-pulse {
+  0%,100% { box-shadow: var(--glow-red), inset 0 0 20px rgba(255,34,68,0.2); }
+  50% { box-shadow: 0 0 40px #ff224488, 0 0 80px #ff224433, inset 0 0 30px rgba(255,34,68,0.3); }
+}
+
+/* ===== WIRE CONNECTIONS ===== */
+.wire-canvas {
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+}
+
+/* ===== PACKET ===== */
+.packet {
+  position:absolute;
+  width:36px;
+  height:24px;
+  border-radius:4px;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  font-size:11px;
+  font-family:'Share Tech Mono',monospace;
+  font-weight:bold;
+  pointer-events:none;
+  z-index:100;
+  opacity:0;
+  border:1px solid;
+  letter-spacing:0px;
+}
+.packet-safe {
+  background:rgba(0,212,255,0.15);
+  border-color:var(--cyan);
+  color:var(--cyan);
+  box-shadow: 0 0 10px #00d4ff44;
+}
+.packet-encrypted {
+  background:rgba(0,255,136,0.15);
+  border-color:var(--green);
+  color:var(--green);
+  box-shadow: 0 0 10px #00ff8844;
+}
+.packet-compromised {
+  background:rgba(255,34,68,0.2);
+  border-color:var(--red);
+  color:var(--red);
+  box-shadow: 0 0 10px #ff224455;
+}
+.packet-tampered {
+  background:rgba(255,170,0,0.2);
+  border-color:var(--amber);
+  color:#000;
+  background: var(--amber);
+  box-shadow: 0 0 10px #ffaa0066;
+}
+
+/* ===== OVERLAY PANELS ===== */
+#info-panel {
+  position:absolute;
+  left:20px;
+  top:50%;
+  transform:translateY(-50%);
+  width:260px;
+  background:rgba(8,15,21,0.92);
+  border:1px solid var(--border);
+  border-left:3px solid var(--cyan);
+  padding:16px;
+  backdrop-filter:blur(8px);
+  transition: opacity 0.5s ease;
+}
+#info-panel.red { border-left-color:var(--red); }
+#info-panel.green { border-left-color:var(--green); }
+#info-panel.amber { border-left-color:var(--amber); }
+
+#info-panel .panel-label {
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  letter-spacing:3px;
+  color:var(--muted);
+  margin-bottom:6px;
+}
+#info-panel .panel-title {
+  font-family:'Orbitron',monospace;
+  font-size:14px;
+  font-weight:700;
+  color:var(--cyan);
+  margin-bottom:10px;
+  line-height:1.3;
+}
+#info-panel.red .panel-title { color:var(--red); text-shadow:var(--glow-red); }
+#info-panel.green .panel-title { color:var(--green); text-shadow:var(--glow-green); }
+#info-panel.amber .panel-title { color:var(--amber); }
+
+#info-panel .panel-body {
+  font-size:12px;
+  color:#8aabb8;
+  line-height:1.7;
+  font-family:'Rajdhani',sans-serif;
+  font-weight:400;
+}
+#info-panel .panel-body strong { color:var(--white); font-weight:600; }
+
+/* ===== DATA STREAM ===== */
+#data-stream {
+  position:absolute;
+  right:20px;
+  top:20px;
+  width:220px;
+  background:rgba(8,15,21,0.92);
+  border:1px solid var(--border);
+  border-right:3px solid var(--green);
+  padding:12px;
+  max-height:280px;
+  overflow:hidden;
+}
+#data-stream .stream-title {
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  letter-spacing:3px;
+  color:var(--muted);
+  margin-bottom:8px;
+}
+#stream-log {
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px;
+  line-height:1.8;
+}
+.stream-line {
+  opacity:0;
+  animation: stream-in 0.3s ease forwards;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+@keyframes stream-in {
+  from { opacity:0; transform:translateX(10px); }
+  to   { opacity:1; transform:translateX(0); }
+}
+.sl-ok   { color:var(--green); }
+.sl-warn { color:var(--amber); }
+.sl-bad  { color:var(--red); }
+.sl-info { color:var(--cyan); }
+
+/* ===== BOTTOM PROGRESS ===== */
+#footer {
+  height:64px;
+  background:var(--panel);
+  border-top:1px solid var(--border);
+  display:flex;
+  align-items:center;
+  padding:0 24px;
+  gap:20px;
+  flex-shrink:0;
+}
+
+#progress-track {
+  flex:1;
+  height:3px;
+  background: rgba(255,255,255,0.06);
+  border-radius:2px;
+  overflow:hidden;
+}
+#progress-fill {
+  height:100%;
+  background: linear-gradient(90deg, var(--cyan), var(--green));
+  border-radius:2px;
+  width:0%;
+  transition: width 0.8s ease;
+  box-shadow: 0 0 8px var(--cyan);
+}
+
+.step-dots {
+  display:flex;
+  gap:8px;
+  align-items:center;
+}
+.step-dot {
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:rgba(255,255,255,0.1);
+  border:1px solid var(--border);
+  transition:all 0.3s ease;
+  cursor:pointer;
+}
+.step-dot.done { background:var(--muted); border-color:var(--muted); }
+.step-dot.active { background:var(--cyan); border-color:var(--cyan); box-shadow:0 0 8px var(--cyan); transform:scale(1.3); }
+.step-dot.danger { background:var(--red); border-color:var(--red); box-shadow:0 0 8px var(--red); transform:scale(1.3); }
+
+.ctrl-btn {
+  background:transparent;
+  border:1px solid var(--border);
+  color:var(--muted);
+  font-family:'Orbitron',monospace;
+  font-size:10px;
+  letter-spacing:2px;
+  padding:8px 16px;
+  cursor:pointer;
+  transition:all 0.2s ease;
+  border-radius:2px;
+}
+.ctrl-btn:hover { border-color:var(--cyan); color:var(--cyan); box-shadow:var(--glow-cyan); }
+.ctrl-btn.playing { border-color:var(--amber); color:var(--amber); }
+
+#step-counter {
+  font-family:'Share Tech Mono',monospace;
+  font-size:11px;
+  color:var(--muted);
+  white-space:nowrap;
+  min-width:60px;
+}
+
+/* ===== TOAST ALERT ===== */
+#alert {
+  position:absolute;
+  top:20px;
+  left:50%;
+  transform:translateX(-50%) translateY(-80px);
+  background:rgba(255,34,68,0.15);
+  border:1px solid var(--red);
+  padding:10px 24px;
+  font-family:'Orbitron',monospace;
+  font-size:12px;
+  letter-spacing:3px;
+  color:var(--red);
+  text-shadow:var(--glow-red);
+  transition:transform 0.4s cubic-bezier(0.34,1.56,0.64,1);
+  white-space:nowrap;
+  backdrop-filter:blur(8px);
+}
+#alert.show { transform:translateX(-50%) translateY(0); }
+
+/* ===== OVERLAY TERMINAL ===== */
+#terminal {
+  position:absolute;
+  right:20px;
+  bottom:80px;
+  width:300px;
+  background:rgba(5,10,14,0.95);
+  border:1px solid var(--border);
+  border-top:2px solid var(--amber);
+  padding:12px;
+  display:none;
+  backdrop-filter:blur(8px);
+}
+#terminal.visible { display:block; }
+#terminal .term-title {
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  color:var(--amber);
+  letter-spacing:3px;
+  margin-bottom:8px;
+}
+#term-output {
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px;
+  line-height:1.9;
+  color:#7a9a3a;
+  white-space:pre;
+}
+
+/* ===== DECODE REVEAL ===== */
+#decode-box {
+  position:absolute;
+  left:50%;
+  top:50%;
+  transform:translate(-50%,-50%) scale(0.8);
+  background:rgba(255,34,68,0.08);
+  border:1px solid var(--red);
+  padding:20px 28px;
+  text-align:center;
+  opacity:0;
+  pointer-events:none;
+  transition:all 0.5s cubic-bezier(0.34,1.56,0.64,1);
+  backdrop-filter:blur(8px);
+  z-index:200;
+  min-width:280px;
+}
+#decode-box.show {
+  opacity:1;
+  transform:translate(-50%,-50%) scale(1);
+}
+#decode-box .decode-label {
+  font-family:'Orbitron',monospace;
+  font-size:9px;
+  color:var(--red);
+  letter-spacing:3px;
+  margin-bottom:8px;
+}
+#decode-box .decode-data {
+  font-family:'Share Tech Mono',monospace;
+  font-size:13px;
+  color:var(--white);
+  line-height:1.8;
+}
+#decode-box .decode-data .captured { color:var(--red); font-weight:bold; }
+
+/* ===== SHIELD OVERLAY ===== */
+#shield-overlay {
+  position:absolute;
+  inset:0;
+  background:radial-gradient(ellipse at center, rgba(0,255,136,0.06) 0%, transparent 70%);
+  opacity:0;
+  pointer-events:none;
+  transition:opacity 1s ease;
+}
+#shield-overlay.show { opacity:1; }
+
+/* ===== INTRO SCREEN ===== */
+#intro {
+  position:absolute;
+  inset:0;
+  background:var(--bg);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  z-index:500;
+  transition:opacity 0.8s ease;
+}
+#intro.hide { opacity:0; pointer-events:none; }
+
+.intro-title {
+  font-family:'Orbitron',monospace;
+  font-size:42px;
+  font-weight:900;
+  color:var(--white);
+  text-align:center;
+  line-height:1.1;
+  margin-bottom:8px;
+  opacity:0;
+  animation: slide-up 0.8s ease 0.2s forwards;
+}
+.intro-title span { color:var(--red); text-shadow:var(--glow-red); }
+
+.intro-sub {
+  font-family:'Rajdhani',sans-serif;
+  font-size:18px;
+  color:var(--muted);
+  letter-spacing:4px;
+  margin-bottom:48px;
+  opacity:0;
+  animation: slide-up 0.8s ease 0.5s forwards;
+}
+
+.intro-btn {
+  background:transparent;
+  border:1px solid var(--cyan);
+  color:var(--cyan);
+  font-family:'Orbitron',monospace;
+  font-size:13px;
+  letter-spacing:4px;
+  padding:14px 40px;
+  cursor:pointer;
+  transition:all 0.3s ease;
+  opacity:0;
+  animation: slide-up 0.8s ease 0.8s forwards;
+}
+.intro-btn:hover {
+  background:rgba(0,212,255,0.1);
+  box-shadow:var(--glow-cyan);
+  transform:scale(1.02);
+}
+
+.intro-warning {
+  margin-top:24px;
+  font-family:'Share Tech Mono',monospace;
+  font-size:10px;
+  color:#2a4a5a;
+  letter-spacing:2px;
+  opacity:0;
+  animation: slide-up 0.8s ease 1s forwards;
+}
+
+@keyframes slide-up {
+  from { opacity:0; transform:translateY(20px); }
+  to   { opacity:1; transform:translateY(0); }
+}
+
+/* ===== WIRE animate ===== */
+@keyframes dash-flow {
+  to { stroke-dashoffset: -20; }
+}
+.wire-active {
+  animation: dash-flow 0.5s linear infinite;
+}
+.wire-danger {
+  animation: dash-flow 0.3s linear infinite;
+}
+
+/* ===== FINISH SCREEN ===== */
+#finish {
+  position:absolute;
+  inset:0;
+  background:rgba(5,10,14,0.97);
+  display:flex;
+  flex-direction:column;
+  align-items:center;
+  justify-content:center;
+  z-index:500;
+  opacity:0;
+  pointer-events:none;
+  transition:opacity 1s ease;
+}
+#finish.show { opacity:1; pointer-events:all; }
+.finish-grid {
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:16px;
+  max-width:640px;
+  margin:32px 0;
+}
+.finish-card {
+  background:rgba(255,255,255,0.03);
+  border:1px solid var(--border);
+  padding:16px;
+  text-align:center;
+  opacity:0;
+  transform:translateY(20px);
+  transition:all 0.5s ease;
+}
+.finish-card.show { opacity:1; transform:translateY(0); }
+.fc-icon { font-size:24px; margin-bottom:8px; }
+.fc-title { font-family:'Orbitron',monospace; font-size:10px; color:var(--cyan); letter-spacing:2px; margin-bottom:6px; }
+.fc-body { font-size:12px; color:var(--muted); font-family:'Rajdhani',sans-serif; line-height:1.5; }
+.replay-btn {
+  background:transparent;
+  border:1px solid var(--green);
+  color:var(--green);
+  font-family:'Orbitron',monospace;
+  font-size:12px;
+  letter-spacing:3px;
+  padding:12px 32px;
+  cursor:pointer;
+  transition:all 0.3s ease;
+}
+.replay-btn:hover { background:rgba(0,255,136,0.1); box-shadow:var(--glow-green); }
+</style>
+</head>
+<body>
+
+<div id="app">
+
+  <!-- HEADER -->
+  <div id="header">
+    <div class="title">MITM // INTERCEPT SIM</div>
+    <div class="meta" id="live-clock">00:00:00</div>
+    <div class="status"><span class="blink">■</span> LIVE CAPTURE</div>
+  </div>
+
+  <!-- STAGE -->
+  <div id="stage">
+    <div id="shield-overlay"></div>
+
+    <!-- WIRE SVG -->
+    <svg id="wire-svg" class="wire-canvas"></svg>
+
+    <!-- NODES (positioned by JS) -->
+    <div id="node-alice"   class="node node-alice">
+      <div class="node-icon">💻</div>
+      <div class="node-label">ALICE</div>
+      <div class="node-sub" style="color:var(--muted)">192.168.1.5</div>
+    </div>
+    <div id="node-bob" class="node node-server">
+      <div class="node-icon">🏦</div>
+      <div class="node-label">BANK SERVER</div>
+      <div class="node-sub" style="color:var(--muted)">185.22.30.5</div>
+    </div>
+    <div id="node-router" class="node node-server">
+      <div class="node-icon">📡</div>
+      <div class="node-label">ROUTER</div>
+      <div class="node-sub" style="color:var(--muted)">192.168.1.1</div>
+    </div>
+    <div id="node-mallory" class="node node-mallory">
+      <div class="node-icon">🕵️</div>
+      <div class="node-label">MALLORY</div>
+      <div class="node-sub" id="mallory-ip" style="color:var(--muted)">192.168.1.99</div>
+    </div>
+
+    <!-- PACKET LAYER -->
+    <div id="packet-layer"></div>
+
+    <!-- INFO PANEL LEFT -->
+    <div id="info-panel">
+      <div class="panel-label">CURRENT PHASE</div>
+      <div class="panel-title" id="panel-title">NETWORK OVERVIEW</div>
+      <div class="panel-body" id="panel-body">Visualising a standard network. Alice wants to communicate securely with her bank server via the local router.</div>
+    </div>
+
+    <!-- DATA STREAM RIGHT -->
+    <div id="data-stream">
+      <div class="stream-title">// PACKET CAPTURE LOG</div>
+      <div id="stream-log"></div>
+    </div>
+
+    <!-- ALERT BANNER -->
+    <div id="alert">⚠ THREAT DETECTED</div>
+
+    <!-- TERMINAL -->
+    <div id="terminal">
+      <div class="term-title">// ATTACKER TERMINAL</div>
+      <div id="term-output"></div>
+    </div>
+
+    <!-- DECODE BOX -->
+    <div id="decode-box">
+      <div class="decode-label">// INTERCEPTED DATA</div>
+      <div class="decode-data" id="decode-data"></div>
+    </div>
+
+  </div>
+
+  <!-- FOOTER -->
+  <div id="footer">
+    <div id="step-counter">01 / 10</div>
+    <div id="progress-track"><div id="progress-fill"></div></div>
+    <div class="step-dots" id="step-dots"></div>
+    <button class="ctrl-btn" id="btn-play" onclick="togglePlay()">▶ PLAY</button>
+    <button class="ctrl-btn" onclick="prevStep()">◀◀</button>
+    <button class="ctrl-btn" onclick="nextStep()">▶▶</button>
+  </div>
+
+</div>
+
+<!-- INTRO -->
+<div id="intro">
+  <div class="intro-title">MAN-IN-THE-<span>MIDDLE</span></div>
+  <div class="intro-title" style="font-size:28px;color:var(--muted);animation-delay:0.35s">ATTACK SIMULATION</div>
+  <div class="intro-sub">HOW ATTACKERS SECRETLY INTERCEPT YOUR DATA</div>
+  <button class="intro-btn" onclick="startVideo()">▶ LAUNCH SIMULATION</button>
+  <div class="intro-warning">FOR EDUCATIONAL PURPOSES ONLY — UNAUTHORISED INTERCEPTION IS ILLEGAL</div>
+</div>
+
+<!-- FINISH -->
+<div id="finish">
+  <div style="font-family:'Orbitron',monospace;font-size:28px;font-weight:900;color:var(--green);text-shadow:var(--glow-green);margin-bottom:8px;">SIMULATION COMPLETE</div>
+  <div style="font-family:'Rajdhani',sans-serif;font-size:14px;color:var(--muted);letter-spacing:3px;">KEY DEFENCES AGAINST MITM ATTACKS</div>
+  <div class="finish-grid" id="finish-grid">
+    <div class="finish-card"><div class="fc-icon">🔒</div><div class="fc-title">HTTPS / TLS</div><div class="fc-body">Encrypts all data in transit. Intercepted packets are unreadable ciphertext.</div></div>
+    <div class="finish-card"><div class="fc-icon">📌</div><div class="fc-title">CERT PINNING</div><div class="fc-body">Apps reject any certificate not matching the expected fingerprint — even valid ones.</div></div>
+    <div class="finish-card"><div class="fc-icon">🛡️</div><div class="fc-title">DAI / ARP SEC</div><div class="fc-body">Dynamic ARP Inspection validates ARP packets against DHCP binding tables.</div></div>
+    <div class="finish-card"><div class="fc-icon">🌐</div><div class="fc-title">VPN</div><div class="fc-body">Tunnels all traffic through an encrypted endpoint — invisible to local attackers.</div></div>
+    <div class="finish-card"><div class="fc-icon">🔑</div><div class="fc-title">DNSSEC</div><div class="fc-body">Cryptographic signatures on DNS records prevent spoofed DNS responses.</div></div>
+    <div class="finish-card"><div class="fc-icon">🚫</div><div class="fc-title">HSTS</div><div class="fc-body">HTTP Strict Transport Security forces HTTPS — defeats SSL stripping entirely.</div></div>
+  </div>
+  <button class="replay-btn" onclick="replayVideo()">↺ REPLAY</button>
+</div>
+
+<script>
+// ===== CLOCK =====
+setInterval(()=>{
+  const n=new Date();
+  document.getElementById('live-clock').textContent =
+    String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')+':'+String(n.getSeconds()).padStart(2,'0');
+},1000);
+
+// ===== LAYOUT =====
+const W = ()=>document.getElementById('stage').offsetWidth;
+const H = ()=>document.getElementById('stage').offsetHeight;
+
+function nodeCenter(id){
+  const el=document.getElementById(id);
+  const l=parseInt(el.style.left)||0;
+  const t=parseInt(el.style.top)||0;
+  return {x:l+36, y:t+36};
+}
+
+function positionNodes(){
+  const w=W(), h=H();
+  const nodes={
+    'node-alice':  { l:Math.round(w*0.08), t:Math.round(h*0.35) },
+    'node-router': { l:Math.round(w*0.44), t:Math.round(h*0.12) },
+    'node-bob':    { l:Math.round(w*0.78), t:Math.round(h*0.35) },
+    'node-mallory':{ l:Math.round(w*0.44), t:Math.round(h*0.58) },
+  };
+  for(const [id,pos] of Object.entries(nodes)){
+    const el=document.getElementById(id);
+    el.style.left=pos.l+'px';
+    el.style.top=pos.t+'px';
+  }
+}
+
+positionNodes();
+window.addEventListener('resize',()=>{ positionNodes(); drawWires(); });
+
+// ===== WIRES =====
+let wireState = {}; // {id: {x1,y1,x2,y2,color,dash,anim}}
+
+function drawWires(){
+  const svg=document.getElementById('wire-svg');
+  svg.innerHTML='';
+  svg.setAttribute('width',W());
+  svg.setAttribute('height',H());
+
+  for(const [id,w] of Object.entries(wireState)){
+    const line=document.createElementNS('http://www.w3.org/2000/svg','line');
+    line.setAttribute('x1',w.x1); line.setAttribute('y1',w.y1);
+    line.setAttribute('x2',w.x2); line.setAttribute('y2',w.y2);
+    line.setAttribute('stroke',w.color||'#0d3348');
+    line.setAttribute('stroke-width',w.width||1.5);
+    if(w.dash) line.setAttribute('stroke-dasharray','8 4');
+    if(w.glow){
+      const f=document.createElementNS('http://www.w3.org/2000/svg','filter');
+      f.setAttribute('id','gf'+id);
+      const blur=document.createElementNS('http://www.w3.org/2000/svg','feGaussianBlur');
+      blur.setAttribute('stdDeviation','3'); f.appendChild(blur);
+      let defs=svg.querySelector('defs');
+      if(!defs){defs=document.createElementNS('http://www.w3.org/2000/svg','defs');svg.appendChild(defs);}
+      defs.appendChild(f);
+      line.setAttribute('filter','url(#gf'+id+')');
+    }
+    if(w.anim) line.classList.add(w.anim);
+    line.style.opacity=w.opacity||1;
+    svg.appendChild(line);
+
+    // second pass for glow layer
+    if(w.glow){
+      const line2=line.cloneNode();
+      line2.removeAttribute('filter');
+      line2.setAttribute('stroke-opacity','0.6');
+      svg.appendChild(line2);
+    }
+  }
+}
+
+function setWire(id, x1,y1,x2,y2, opts={}){
+  wireState[id]={x1,y1,x2,y2,...opts};
+  drawWires();
+}
+function removeWire(id){ delete wireState[id]; drawWires(); }
+function clearWires(){ wireState={}; drawWires(); }
+
+function wires(nodes){
+  for(const [id,from,to,opts] of nodes){
+    const a=nodeCenter(from), b=nodeCenter(to);
+    setWire(id,a.x,a.y,b.x,b.y,opts);
+  }
+}
+
+// ===== PACKETS =====
+let packetId=0;
+function firePacket(fromId, toId, type, label, delay=0, onArrive=null){
+  setTimeout(()=>{
+    const layer=document.getElementById('packet-layer');
+    const pk=document.createElement('div');
+    pk.className='packet packet-'+type;
+    pk.textContent=label;
+    pk.id='pk'+(packetId++);
+    layer.appendChild(pk);
+
+    const from=nodeCenter(fromId), to=nodeCenter(toId);
+    pk.style.left=(from.x-18)+'px';
+    pk.style.top=(from.y-12)+'px';
+    pk.style.opacity='1';
+
+    const dur=900;
+    pk.style.transition=`left ${dur}ms ease, top ${dur}ms ease`;
+    requestAnimationFrame(()=>{
+      requestAnimationFrame(()=>{
+        pk.style.left=(to.x-18)+'px';
+        pk.style.top=(to.y-12)+'px';
+      });
+    });
+
+    setTimeout(()=>{
+      pk.style.opacity='0';
+      setTimeout(()=>pk.remove(),400);
+      if(onArrive) onArrive();
+    }, dur+50);
+  }, delay);
+}
+
+// ===== STREAM LOG =====
+let streamLines=[];
+function addLog(text, type='info'){
+  const log=document.getElementById('stream-log');
+  const line=document.createElement('div');
+  line.className='stream-line sl-'+type;
+  const now=new Date();
+  const ts=String(now.getHours()).padStart(2,'0')+':'+String(now.getMinutes()).padStart(2,'0')+':'+String(now.getSeconds()).padStart(2,'0');
+  line.textContent=`[${ts}] ${text}`;
+  log.appendChild(line);
+  streamLines.push(line);
+  if(streamLines.length>12){
+    streamLines[0].remove();
+    streamLines.shift();
+  }
+}
+
+// ===== ALERT =====
+function showAlert(text){
+  const el=document.getElementById('alert');
+  el.textContent='⚠  '+text;
+  el.classList.add('show');
+  setTimeout(()=>el.classList.remove('show'),3000);
+}
+
+// ===== TERMINAL =====
+let termLines=[];
+function showTerminal(lines, delayBetween=250){
+  const term=document.getElementById('terminal');
+  const out=document.getElementById('term-output');
+  term.classList.add('visible');
+  out.textContent='';
+  termLines=[];
+  lines.forEach((l,i)=>{
+    setTimeout(()=>{
+      out.textContent+=l+'\n';
+    }, i*delayBetween);
+  });
+}
+function hideTerminal(){ document.getElementById('terminal').classList.remove('visible'); }
+
+// ===== DECODE BOX =====
+function showDecode(html){
+  document.getElementById('decode-data').innerHTML=html;
+  document.getElementById('decode-box').classList.add('show');
+}
+function hideDecode(){
+  document.getElementById('decode-box').classList.remove('show');
+}
+
+// ===== INFO PANEL =====
+function setPanel(title, body, color='cyan'){
+  const p=document.getElementById('info-panel');
+  p.className=color==='cyan'?'':color;
+  document.getElementById('panel-title').textContent=title;
+  document.getElementById('panel-body').innerHTML=body;
+}
+
+// ===== DOTS =====
+const TOTAL=10;
+(()=>{
+  const dots=document.getElementById('step-dots');
+  for(let i=0;i<TOTAL;i++){
+    const d=document.createElement('div');
+    d.className='step-dot';
+    d.id='dot'+i;
+    d.onclick=()=>goToStep(i);
+    dots.appendChild(d);
+  }
+})();
+
+function updateDots(current){
+  for(let i=0;i<TOTAL;i++){
+    const d=document.getElementById('dot'+i);
+    d.className='step-dot'+(i<current?' done':i===current?' active':'');
+  }
+  document.getElementById('step-counter').textContent=String(current+1).padStart(2,'0')+' / '+String(TOTAL).padStart(2,'0');
+  document.getElementById('progress-fill').style.width=((current+1)/TOTAL*100)+'%';
+}
+
+// ===== STEP DEFINITIONS =====
+const steps=[
+
+  // STEP 0 — Normal Network
+  {
+    title:'NETWORK TOPOLOGY',
+    body:'A standard home/office network. <strong>Alice</strong> is on Wi-Fi. All her traffic routes through the <strong>Router</strong> to reach the <strong>Bank Server</strong>. Everything is direct — no interception.',
+    color:'cyan',
+    enter(){
+      ['node-alice','node-router','node-bob','node-mallory'].forEach(id=>{
+        document.getElementById(id).classList.add('visible');
+        document.getElementById(id).classList.remove('active','compromised');
+      });
+      document.getElementById('node-mallory').style.opacity='0.25';
+      clearWires();
+      const a=nodeCenter('node-alice'),r=nodeCenter('node-router'),b=nodeCenter('node-bob');
+      setWire('ar',a.x,a.y,r.x,r.y,{color:'#1a4a6a',width:2});
+      setWire('rb',r.x,r.y,b.x,b.y,{color:'#1a4a6a',width:2});
+      addLog('Network topology loaded','info');
+      addLog('Alice  → 192.168.1.5','ok');
+      addLog('Router → 192.168.1.1','ok');
+      addLog('Bank   → 185.22.30.5','ok');
+      setTimeout(()=>{
+        firePacket('node-alice','node-router','safe','HTTP');
+        setTimeout(()=>firePacket('node-router','node-bob','safe','HTTP'),500);
+        setTimeout(()=>firePacket('node-bob','node-router','safe','ACK'),1200);
+        setTimeout(()=>firePacket('node-router','node-alice','safe','ACK'),1700);
+      },800);
+    }
+  },
+
+  // STEP 1 — Mallory joins
+  {
+    title:'ATTACKER JOINS NETWORK',
+    body:'<strong>Mallory</strong> connects to the same Wi-Fi network as Alice. She is running a laptop with Kali Linux and Bettercap installed. She begins scanning for targets.',
+    color:'red',
+    enter(){
+      document.getElementById('node-mallory').style.opacity='1';
+      document.getElementById('node-mallory').classList.add('active');
+      addLog('NEW DEVICE DETECTED','warn');
+      addLog('MAC: 66:77:88:99:AA:BB','warn');
+      addLog('OS: Linux 6.1 (Kali)','bad');
+      addLog('Running: bettercap 2.32','bad');
+      showAlert('UNKNOWN DEVICE ON NETWORK');
+      showTerminal([
+        '$ bettercap -iface wlan0',
+        '[*] Network: 192.168.1.0/24',
+        '[*] Scanning hosts...',
+        '[*] Found: 192.168.1.5  Alice',
+        '[*] Found: 192.168.1.1  Router',
+        '[*] Target acquired.',
+      ],220);
+    }
+  },
+
+  // STEP 2 — ARP Spoofing
+  {
+    title:'ARP SPOOFING',
+    body:'Mallory poisons Alice\'s <strong>ARP cache</strong>. She sends forged ARP replies: <em>"The Router\'s IP maps to MY MAC address."</em> Alice\'s device updates its ARP table and now routes all traffic to Mallory.',
+    color:'red',
+    enter(){
+      document.getElementById('node-mallory').classList.add('compromised');
+      const a=nodeCenter('node-alice'),m=nodeCenter('node-mallory'),r=nodeCenter('node-router');
+      // forged ARP packets
+      firePacket('node-mallory','node-alice','compromised','ARP!', 200);
+      firePacket('node-mallory','node-router','compromised','ARP!', 600);
+      setTimeout(()=>{
+        removeWire('ar');
+        setWire('am',a.x,a.y,m.x,m.y,{color:  '#ff2244',width:2.5,glow:true,anim:'wire-danger'});
+        setWire('mr',m.x,m.y,r.x,r.y,{color:  '#ff2244',width:2.5,glow:true,anim:'wire-danger'});
+      },1200);
+      addLog('ARP CACHE POISONED','bad');
+      addLog('Alice ARP: 1.1 → Mallory MAC','bad');
+      addLog('Router ARP: 1.5 → Mallory MAC','bad');
+      showAlert('ARP CACHE POISONED — MITM ACTIVE');
+      showTerminal([
+        '$ arp-spoof -i wlan0 -t 192.168.1.5 192.168.1.1',
+        '[+] Sending ARP replies...',
+        '[+] Alice told: Router = 66:77:88:99:AA:BB',
+        '[+] Router told: Alice = 66:77:88:99:AA:BB',
+        '[+] IP forwarding: ENABLED',
+        '[!] Mallory is now in the middle.',
+      ],200);
+    }
+  },
+
+  // STEP 3 — Alice sends login
+  {
+    title:'ALICE LOGS INTO BANK',
+    body:'Alice opens her browser and navigates to her bank. She types her username and password. Her request travels through Mallory <strong>before</strong> reaching the bank server.',
+    color:'red',
+    enter(){
+      const a=nodeCenter('node-alice'),m=nodeCenter('node-mallory'),r=nodeCenter('node-router'),b=nodeCenter('node-bob');
+      firePacket('node-alice','node-mallory','compromised','HTTP',300);
+      setTimeout(()=>{
+        addLog('CAPTURED: HTTP POST /login','bad');
+        addLog('Host: mybank.com','warn');
+        addLog('Content: user=alice...','bad');
+        firePacket('node-mallory','node-router','compromised','PASS',200);
+        setTimeout(()=>firePacket('node-router','node-bob','compromised','PASS',200),700);
+      },1100);
+      setPanel('ALICE LOGS INTO BANK','Alice types her credentials into what she believes is a secure connection. The request routes through Mallory first.','red');
+    }
+  },
+
+  // STEP 4 — SSL Strip
+  {
+    title:'SSL STRIPPING ATTACK',
+    body:'Alice navigated to <code>http://mybank.com</code> first. Mallory intercepts the HTTPS redirect and downgrades the connection. Alice\'s browser connects via <strong>plain HTTP</strong> — all data is visible.',
+    color:'red',
+    enter(){
+      addLog('SSL STRIP ACTIVATED','bad');
+      addLog('Downgraded: HTTPS → HTTP','bad');
+      addLog('Alice sees: http://','bad');
+      addLog('Mallory → Bank: HTTPS OK','ok');
+      showTerminal([
+        '$ bettercap > set http.proxy.sslstrip true',
+        '[!] SSL Strip: ACTIVE',
+        '[*] Rewriting HTTPS links → HTTP',
+        '[*] Alice connection: PLAIN TEXT',
+        '[*] Mallory → Bank: TLS 1.3 OK',
+        '[+] Full visibility achieved.',
+      ],200);
+      setTimeout(()=>{
+        showAlert('SSL STRIPPED — PLAINTEXT EXPOSED');
+      },1500);
+    }
+  },
+
+  // STEP 5 — Credentials captured
+  {
+    title:'CREDENTIALS CAPTURED',
+    body:'Alice submits her login form. Mallory\'s proxy reads the POST body in <strong>plain text</strong> — username, password, and session token are all exposed. Mallory logs them silently.',
+    color:'red',
+    enter(){
+      setTimeout(()=>{
+        showDecode(`<span style="color:var(--muted)">POST /login HTTP/1.1</span>
+<span style="color:var(--muted)">Host: mybank.com</span>
+
+username=<span class="captured">alice_smith</span>
+password=<span class="captured">Tr0ub4dor&3</span>
+otp=<span class="captured">847291</span>
+account=<span class="captured">GB29 NWBK 6016 1331 9268 19</span>`);
+        addLog('CREDENTIALS CAPTURED ✓','bad');
+        addLog('User: alice_smith','bad');
+        addLog('Pass: Tr0ub4dor&3','bad');
+        addLog('OTP:  847291','bad');
+        showAlert('CREDENTIALS CAPTURED');
+      },800);
+      firePacket('node-alice','node-mallory','compromised','CRED',300);
+      setTimeout(()=>firePacket('node-mallory','node-router','safe','→BNK'),1400);
+    }
+  },
+
+  // STEP 6 — Tamper
+  {
+    title:'DATA TAMPERING',
+    body:'Alice initiates a £200 bank transfer. Mallory intercepts the request, <strong>modifies the account number and amount</strong>, then forwards the altered packet. Bob (the bank) receives a completely different transaction.',
+    color:'amber',
+    enter(){
+      hideDecode();
+      setTimeout(()=>{
+        firePacket('node-alice','node-mallory','safe','£200',200);
+        setTimeout(()=>{
+          addLog('TRANSFER INTERCEPTED','warn');
+          addLog('Original: £200 → ACC-001','warn');
+          addLog('MODIFIED: £5000 → ACC-999','bad');
+          firePacket('node-mallory','node-router','tampered','£5K',300);
+          setTimeout(()=>firePacket('node-router','node-bob','tampered','£5K'),800);
+          showDecode(`Original amount: <span class="captured">£200</span>
+Modified to:     <span style="color:var(--amber)">£5,000</span>
+
+Original IBAN: <span class="captured">GB29-NWBK..19</span>
+Modified IBAN: <span style="color:var(--amber)">GB02-MOCK..99</span>
+
+<span style="color:var(--red)">Bank received TAMPERED packet.</span>`);
+          showAlert('TRANSFER AMOUNT MODIFIED');
+        },1200);
+      },400);
+    }
+  },
+
+  // STEP 7 — DNS Poisoning variant
+  {
+    title:'DNS POISONING',
+    body:'In a second attack vector, Mallory poisons Alice\'s DNS cache. When Alice types <em>mybank.com</em>, the DNS lookup returns <strong>Mallory\'s IP</strong> instead of the real server. Alice lands on a cloned phishing site.',
+    color:'red',
+    enter(){
+      hideDecode();
+      showTerminal([
+        '$ dnschef --fakeip 192.168.1.99',
+        '[*] Intercepting DNS queries...',
+        '[Q] mybank.com → 185.22.30.5  (real)',
+        '[!] Forged reply sent to Alice',
+        '[A] mybank.com → 192.168.1.99  (FAKE)',
+        '[+] Alice connected to CLONE SITE.',
+      ],220);
+      addLog('DNS QUERY: mybank.com','warn');
+      addLog('FORGED REPLY SENT','bad');
+      addLog('Alice → FAKE SITE','bad');
+      setTimeout(()=>showAlert('DNS POISONED — FAKE SITE SERVED'),1500);
+      firePacket('node-alice','node-mallory','compromised','DNS?',400);
+      setTimeout(()=>firePacket('node-mallory','node-alice','compromised','FAKE!',1000),500);
+    }
+  },
+
+  // STEP 8 — Detection
+  {
+    title:'HOW TO DETECT',
+    body:'Defenders can detect MITM by checking: <strong>ARP table anomalies</strong> (two IPs sharing one MAC), <strong>certificate fingerprint changes</strong>, unexpected HTTP connections, and unusual network latency.',
+    color:'cyan',
+    enter(){
+      hideDecode();
+      hideTerminal();
+      document.getElementById('node-mallory').classList.remove('compromised');
+      document.getElementById('shield-overlay').classList.remove('show');
+      addLog('=== DETECTION METHODS ===','info');
+      addLog('ARP table: ANOMALY FOUND','warn');
+      addLog('Cert fingerprint: CHANGED','warn');
+      addLog('Latency spike: +42ms','warn');
+      addLog('SSL downgrade attempt','bad');
+      showTerminal([
+        '$ arp -a | grep duplicate',
+        '[!] 192.168.1.1 at 66:77:88:99:AA:BB',
+        '[!] 192.168.1.99 at 66:77:88:99:AA:BB',
+        '[!] DUPLICATE MAC — ARP SPOOFING',
+        '$ traceroute mybank.com',
+        '[!] Extra hop at 192.168.1.99',
+      ],230);
+    }
+  },
+
+  // STEP 9 — Defence
+  {
+    title:'MITM DEFENCES',
+    body:'With proper defences: <strong>TLS/HTTPS</strong> encrypts traffic, <strong>HSTS</strong> blocks SSL strip, <strong>DNSSEC</strong> validates DNS, <strong>DAI</strong> stops ARP spoofing. End-to-end encryption defeats interception entirely.',
+    color:'green',
+    enter(){
+      hideTerminal();
+      clearWires();
+      document.getElementById('node-mallory').style.opacity='0.15';
+      document.getElementById('shield-overlay').classList.add('show');
+      const a=nodeCenter('node-alice'),r=nodeCenter('node-router'),b=nodeCenter('node-bob');
+      setWire('ar',a.x,a.y,r.x,r.y,{color:'#00ff88',width:2.5,glow:true,anim:'wire-active'});
+      setWire('rb',r.x,r.y,b.x,b.y,{color:'#00ff88',width:2.5,glow:true,anim:'wire-active'});
+      addLog('=== DEFENCES ACTIVE ===','ok');
+      addLog('TLS 1.3: ENFORCED','ok');
+      addLog('HSTS: PRELOADED','ok');
+      addLog('DNSSEC: VALIDATED','ok');
+      addLog('DAI: ENABLED','ok');
+      addLog('Mallory: BLOCKED','ok');
+      firePacket('node-alice','node-router','encrypted','TLS',400);
+      setTimeout(()=>firePacket('node-router','node-bob','encrypted','TLS'),1000);
+      setTimeout(()=>firePacket('node-bob','node-router','encrypted','ACK'),1800);
+      setTimeout(()=>firePacket('node-router','node-alice','encrypted','ACK'),2400);
+      setTimeout(()=>showAlert('ALL CONNECTIONS SECURED — MITM BLOCKED'),1200);
+    }
+  },
+];
+
+// ===== PLAYBACK ENGINE =====
+let currentStep=0;
+let autoTimer=null;
+let isPlaying=false;
+
+function goToStep(n){
+  if(n<0||n>=TOTAL) return;
+  currentStep=n;
+  const s=steps[n];
+  setPanel(s.title, s.body, s.color||'cyan');
+  updateDots(n);
+  if(s.enter) s.enter();
+  // last step triggers finish after delay
+  if(n===TOTAL-1){
+    setTimeout(()=>{
+      if(!document.getElementById('finish').classList.contains('show')){
+        document.getElementById('finish').classList.add('show');
+        const cards=document.querySelectorAll('.finish-card');
+        cards.forEach((c,i)=>setTimeout(()=>c.classList.add('show'),300+i*120));
+      }
+    },4000);
+  }
+}
+
+function nextStep(){
+  if(currentStep<TOTAL-1) goToStep(currentStep+1);
+}
+function prevStep(){
+  hideDecode();
+  hideTerminal();
+  if(currentStep>0) goToStep(currentStep-1);
+}
+
+function togglePlay(){
+  const btn=document.getElementById('btn-play');
+  if(isPlaying){
+    clearInterval(autoTimer);
+    isPlaying=false;
+    btn.textContent='▶ PLAY';
+    btn.classList.remove('playing');
+  } else {
+    isPlaying=true;
+    btn.textContent='⏸ PAUSE';
+    btn.classList.add('playing');
+    autoTimer=setInterval(()=>{
+      if(currentStep<TOTAL-1){
+        nextStep();
+      } else {
+        clearInterval(autoTimer);
+        isPlaying=false;
+        btn.textContent='▶ PLAY';
+        btn.classList.remove('playing');
+      }
+    },4500);
+  }
+}
+
+// ===== INTRO / START =====
+function startVideo(){
+  document.getElementById('intro').classList.add('hide');
+  setTimeout(()=>{
+    document.getElementById('intro').style.display='none';
+    goToStep(0);
+  },800);
+}
+
+function replayVideo(){
+  document.getElementById('finish').classList.remove('show');
+  document.querySelectorAll('.finish-card').forEach(c=>c.classList.remove('show'));
+  document.getElementById('stream-log').innerHTML='';
+  streamLines=[];
+  document.getElementById('shield-overlay').classList.remove('show');
+  hideDecode();
+  hideTerminal();
+  ['node-alice','node-router','node-bob','node-mallory'].forEach(id=>{
+    document.getElementById(id).classList.remove('visible','active','compromised');
+    document.getElementById(id).style.opacity='';
+  });
+  clearWires();
+  setTimeout(()=>goToStep(0),300);
+}
+
+// Keyboard shortcuts
+document.addEventListener('keydown',e=>{
+  if(e.key==='ArrowRight'||e.key===' ') nextStep();
+  if(e.key==='ArrowLeft') prevStep();
+  if(e.key==='p'||e.key==='P') togglePlay();
+});
+</script>
+</body>
+</html>
